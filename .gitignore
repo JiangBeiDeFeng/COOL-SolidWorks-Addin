@@ -1,0 +1,22 @@
+# Build & runtime outputs
+bin/_staging/
+bin/last_scan_debug.log
+bin/COOL.dll
+bin/COOL.pdb
+dist/
+obj/
+*.log
+*.tmp
+
+# SolidWorks proprietary Interop DLLs (auto-copied from local SolidWorks install by build.ps1)
+bin/SolidWorks.Interop.*.dll
+
+# Machine-specific hardcoded path .reg file (use portable 安装COOL插件(右键管理员运行).bat instead)
+双击安装_COOL插件.reg
+
+# IDE / OS junk
+.vs/
+*.user
+*.suo
+Thumbs.db
+.DS_Store
