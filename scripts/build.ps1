@@ -3,14 +3,24 @@
 )
 
 $ErrorActionPreference = "Stop"
-$root = Split-Path -Parent $MyInvocation.MyCommand.Path
+$scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+$root = Split-Path -Parent $scriptDir
 $src = Join-Path $root "src"
+$assetsIcons = Join-Path $root "assets\icons"
 $bin = Join-Path $root "bin"
+$binIcons = Join-Path $bin "icons"
 $staging = Join-Path $bin "_staging"
+
 New-Item -ItemType Directory -Force -Path $bin | Out-Null
+New-Item -ItemType Directory -Force -Path $binIcons | Out-Null
 New-Item -ItemType Directory -Force -Path $staging | Out-Null
 
-# 1. Locate SolidWorks Interop DLLs if not already in bin\
+# 1. Sync static icon assets -> bin\icons
+if (Test-Path $assetsIcons) {
+    Copy-Item -Path (Join-Path $assetsIcons "*") -Destination $binIcons -Force
+}
+
+# 2. Locate SolidWorks Interop DLLs if not already present in bin\
 $interops = @(
     "SolidWorks.Interop.sldworks.dll",
     "SolidWorks.Interop.swconst.dll",
@@ -31,7 +41,6 @@ if ($needCopy) {
         "D:\SolideWroks\SOLIDWORKS",
         "D:\Program Files\SOLIDWORKS Corp\SOLIDWORKS"
     )
-    # Also probe registry for SolidWorks install path
     foreach ($ver in @("2025","2024","2023","2022","2021","2020")) {
         $regPath = "HKLM:\SOFTWARE\SolidWorks\SOLIDWORKS $ver\Setup"
         if (Test-Path $regPath) {
@@ -43,27 +52,25 @@ if ($needCopy) {
     $foundDir = $null
     foreach ($dir in $candidates) {
         if ($dir -and (Test-Path (Join-Path $dir "SolidWorks.Interop.sldworks.dll"))) {
-            $foundDir = $dir
-            break
+            $foundDir = $dir; break
         }
         $apiDir = if ($dir) { Join-Path $dir "api\redist" } else { "" }
         if ($apiDir -and (Test-Path (Join-Path $apiDir "SolidWorks.Interop.sldworks.dll"))) {
-            $foundDir = $apiDir
-            break
+            $foundDir = $apiDir; break
         }
     }
 
     if (-not $foundDir) {
-        throw "未找到 SolidWorks.Interop.*.dll，请通过参数指定 SolidWorks 安装目录：.\build.ps1 -SolidWorksDir 'C:\Program Files\SOLIDWORKS Corp\SOLIDWORKS'"
+        throw "未找到 SolidWorks.Interop.*.dll，请指定安装目录：.\scripts\build.ps1 -SolidWorksDir 'C:\Program Files\SOLIDWORKS Corp\SOLIDWORKS'"
     }
 
-    Write-Host "从 [$foundDir] 复制 SolidWorks Interop 引用库..." -ForegroundColor Cyan
+    Write-Host "复制 SolidWorks Interop 引用库：$foundDir" -ForegroundColor Cyan
     foreach ($dll in $interops) {
         Copy-Item -Path (Join-Path $foundDir $dll) -Destination (Join-Path $bin $dll) -Force
     }
 }
 
-# 2. Compile with built-in 64-bit .NET Framework 4.x csc.exe (zero VS dependency)
+# 3. Compile with built-in 64-bit .NET Framework 4.x csc.exe (zero Visual Studio required)
 $csc = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 if (-not (Test-Path $csc)) {
     throw "未找到 64 位 .NET 编译器：$csc"
@@ -95,19 +102,18 @@ if ($LASTEXITCODE -ne 0) {
     throw "编译失败（退出码 $LASTEXITCODE）"
 }
 
-# Verify Assembly manifest name == COOL
 $an = [System.Reflection.AssemblyName]::GetAssemblyName($outDll)
 if ($an.Name -ne "COOL") {
     throw "程序集名称校验失败：$($an.FullName)"
 }
 Write-Host "编译成功：$($an.FullName) ($((Get-Item $outDll).Length) bytes)" -ForegroundColor Green
 
-# 3. Deploy to bin\COOL.dll (or leave in _staging if SolidWorks is currently open)
+# 4. Deploy to bin\COOL.dll
 $targetDll = Join-Path $bin "COOL.dll"
 try {
     Copy-Item -Path $outDll -Destination $targetDll -Force -ErrorAction Stop
     Remove-Item -Path $outDll -Force -ErrorAction SilentlyContinue
     Write-Host "已部署至：$targetDll" -ForegroundColor Green
 } catch {
-    Write-Host "SolidWorks 正在运行，新版本已暂存至 $outDll；请关闭 SolidWorks 后运行 双击更新COOL(先关SW).bat 完成替换。" -ForegroundColor Yellow
+    Write-Host "SolidWorks 正在运行，新版已暂存至 $outDll；请关闭 SolidWorks 后双击 scripts\install.bat 完成替换。" -ForegroundColor Yellow
 }
